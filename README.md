@@ -25,7 +25,11 @@ Direct hits and Overkill chain launches are lethal, including against armored gu
 
 ## Installation and settings
 
-There is no prebuilt download yet. Follow [Rebuild](#rebuild), which also installs the mod.
+1. Close the game. Extract the [BepInEx 5.4.23.6 Windows x64 archive](https://github.com/BepInEx/BepInEx/releases/tag/v5.4.23.6) into the game folder, next to `I Am Your Beast.exe`.
+2. Download `Dropkick.dll` from the [latest release](https://github.com/tzii/i-am-your-kick/releases/latest) and put it in `BepInEx/plugins`. Create the `plugins` folder if it is missing.
+3. Start the game. The settings file appears after the first launch.
+
+To remove the mod, delete `Dropkick.dll` from that folder. To build it yourself, see [Rebuild](#rebuild).
 
 The 75 m/s ceiling applies after adding up to 8 m/s from sprinting and doubling for Overkill. For the full 2× multiplier at any sprint speed, keep `LaunchSpeed` at or below 29.5. At the maximum base setting of 65, a full sprint gives 73 m/s in Standard and 75 m/s in Overkill.
 
@@ -33,7 +37,7 @@ The Windows x64 Mono build was tested with Unity 2022.3.62f2 and BepInEx 5.4.23.
 
 * Launch normally for audio. To play silently for one session, start the game executable with `-dropkick-silent`. This mutes the game listener and its audio sources without changing saved volume sliders.
 * With the game closed, edit `BepInEx/config/local.iayb.dropkick.cfg`. Set `Overkill = true` to enable it directly or `EnableF8 = false` to disable the shortcut. Set `Bowling = false` to turn off secondary hits. Both modes respect `CameraMotion = 0` and `HitStop = 0`. The base launch and hit pause settings are applied before Overkill multipliers, with final limits of 75 m/s and 240 ms.
-* To uninstall, close the game and run `./Install.ps1 -Uninstall`. This removes only Dropkick.dll, including its silent launch option. The loader and settings stay installed.
+* If you installed from source, you can also uninstall by closing the game and running `./Install.ps1 -Uninstall`. This removes only Dropkick.dll, including its silent launch option. The loader and settings stay installed.
 
 ## Rebuild
 
@@ -55,3 +59,7 @@ Use a fresh test profile and default mod settings, with `-batchmode -dropkick-si
 Use `-probe-fps=30`, `-probe-fps=60` or `-probe-fps=144` to set the simulated frame rate. The default 60 fps run also captures rendered frames. The probe checks the loaded DLL hash and all three mute hooks. The ground suite reads the mod's ground decision for 36 frames each in the middle of a platform, past its edge, and sprinting down 12°, 25° and 35° slopes, and fails if the mod says airborne while the game still allows a jump. On the first three it also presses Kick 36 times and counts native kicks. It then checks recovery input, a real landing slide, a perch state transition, a live switch, a guard ahead of a switch, a real explosive barrel, a used-up switch and a low pass over a crate. The probe makes the player invulnerable and blocks level failure. Branching off a real tree still needs hands-on testing.
 
 Check impact feel, sound balance with audio enabled, controller rumble and weapon visibility by playing.
+
+## License
+
+The code and the dropkick icon are under the [MIT License](LICENSE). The screenshots show the game, which belongs to its owners.
