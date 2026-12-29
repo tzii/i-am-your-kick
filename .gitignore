@@ -1,0 +1,8 @@
+.deps/
+.test-game/
+.test-lanes/
+bin/
+obj/
+dist/
+reviews/
+*.user

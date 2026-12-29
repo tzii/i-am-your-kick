@@ -1,0 +1,18 @@
+<Project>
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == ''">D:\Games\I Am Your Beast</GameDir>
+    <Managed>$(GameDir)\I Am Your Beast_Data\Managed</Managed>
+    <Loader>$(MSBuildThisFileDirectory).deps\loader\BepInEx\core</Loader>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <RestoreSources>$(MSBuildThisFileDirectory).deps</RestoreSources>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Loader)\BepInEx.dll;$(Loader)\0Harmony.dll;$(Managed)\Assembly-CSharp.dll;$(Managed)\UnityEngine.dll;$(Managed)\UnityEngine.UI.dll;$(Managed)\UnityEngine.*Module.dll;$(Managed)\Unity.InputSystem.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
+
