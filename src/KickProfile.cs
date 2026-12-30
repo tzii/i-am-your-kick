@@ -6,9 +6,9 @@ namespace YourKick;
 internal readonly struct KickProfile
 {
     internal readonly bool Overkill, Bowling;
-    internal readonly float Speed, Launch, Lift, Hold, Motion, Bonus;
+    internal readonly float Speed, Launch, Lift, Hold, Motion, Bonus, BowlingBonus;
 
-    internal KickProfile(bool overkill, bool bowling, float speed, float launch, float hold, float motion, float bonus, PlayerMovement m)
+    internal KickProfile(bool overkill, bool bowling, float speed, float launch, float hold, float motion, float bonus, float bowlingBonus, PlayerMovement m)
     {
         Overkill = overkill;
         Bowling = bowling;
@@ -21,6 +21,7 @@ internal readonly struct KickProfile
         Motion = motion;
         // The timer itself only counts tenths.
         Bonus = Mathf.Round(bonus * 10f) / 10f;
+        BowlingBonus = Mathf.Round(bowlingBonus * 10f) / 10f;
     }
 }
 
