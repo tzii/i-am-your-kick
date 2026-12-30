@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Enemy;
 using UnityEngine;
 
@@ -18,20 +19,33 @@ internal sealed class Flight : IDisposable
     Vector3 previous;
     float age, recovery, held;
     bool hit, recovering;
+    readonly EnemyHuman aimed;
     internal bool Striking => !recovering;
+    readonly HashSet<Enemy.Enemy> broken = new HashSet<Enemy.Enemy>();
+    // With no guard to hit, a late dive gives way to a ledge or a climb.
+    internal bool Committed(EnemyHuman highlighted) => Striking && (age < .18f || highlighted ||
+        aimed && !aimed.dead && Vector3.Dot(aimed.transform.position - Owner.transform.position, forward) > 0f);
 
-    internal Flight(GameManager g, PlayerMovement m, GameObject prefab, KickProfile profile)
+    internal Flight(GameManager g, PlayerMovement m, GameObject prefab, KickProfile profile, EnemyHuman aimed, bool steer)
     {
         game = g;
         Owner = m;
         clock = game.timeManager;
+        this.aimed = aimed;
         forward = m.transform.forward;
+        if (aimed && steer)
+        {
+            var toward = Vector3.ProjectOnPlane(aimed.GetAimTarget().GetCenter() - m.transform.position, Vector3.up);
+            if (toward.sqrMagnitude > 1f)
+                forward = Vector3.RotateTowards(forward, toward.normalized, 8f * Mathf.Deg2Rad, 0f);
+        }
         previous = m.transform.position;
         lastPosition = previous;
         this.profile = profile;
         // Project a fixed speed onto the aim direction. Retain a little
-        // horizontal travel even looking straight down.
-        float pitch = Mathf.Clamp(g.player.GetLookScript().mCamera.transform.forward.y, -.97f, .03f);
+        // horizontal travel even looking straight down. Only a guard in the
+        // reticle allows a climbing dive, so it can't be used to gain height.
+        float pitch = Mathf.Clamp(g.player.GetLookScript().mCamera.transform.forward.y, -.97f, aimed ? .2f : .03f);
         dive = pitch * profile.Speed;
         speed = profile.Speed * Mathf.Sqrt(1f - pitch * pitch);
         boots = new Boots(prefab, m.transform);
@@ -80,6 +94,8 @@ internal sealed class Flight : IDisposable
                 Owner.ClearFallInfo();
                 Impact(enemy);
             }
+            else if (Hazards.Strike(game, previous + Vector3.up, here + Vector3.up + forward * 1.1f, .5f, false, broken))
+                boots.Impact(game, here + Vector3.up + forward, null);
             else if (stalled)
             {
                 recovering = true;
@@ -163,8 +179,8 @@ internal sealed class Flight : IDisposable
     {
         var chest = Vector3.Lerp(enemy.transform.position, enemy.GetHeadAnchor().position, .82f);
         var velocity = forward * profile.Launch + Vector3.up * profile.Lift;
-        FollowThrough.Launch(enemy, velocity, profile.Overkill, profile.Bowling);
-        KickReward.Apply(game, enemy, profile.Bonus);
+        FollowThrough.Launch(enemy, velocity, profile, boots);
+        KickReward.Apply(game, enemy, profile.Bonus, false);
         if (profile.Hold > 0) pause = clock.CreateTimeScale(.035f);
         boots.Impact(game, chest - forward * .22f, profile.Overkill ? enemy : null);
         game.inputManager.GetRumbleManager().CreateRumble(1f, .9f, profile.Overkill ? .29f : .19f);

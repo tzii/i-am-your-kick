@@ -9,7 +9,7 @@ using Equipment;
 
 namespace YourKick;
 
-[BepInPlugin(Id, "Dropkick", "1.2.0")]
+[BepInPlugin(Id, "Dropkick", "1.3.0")]
 [BepInProcess("I Am Your Beast.exe")]
 [HarmonyPatch]
 public sealed class Dropkick : BaseUnityPlugin
@@ -25,8 +25,8 @@ public sealed class Dropkick : BaseUnityPlugin
     static readonly AccessTools.FieldRef<PlayerMovement, Vector3> Movement =
         AccessTools.FieldRefAccess<PlayerMovement, Vector3>("uprightMovementVector");
     Harmony hooks;
-    ConfigEntry<float> speed, launch, freeze, motion, bonus;
-    ConfigEntry<bool> bowling, overkill, toggle;
+    ConfigEntry<float> speed, launch, freeze, motion, bonus, bowlingBonus;
+    ConfigEntry<bool> bowling, overkill, toggle, steer;
 
     void Awake()
     {
@@ -38,8 +38,18 @@ public sealed class Dropkick : BaseUnityPlugin
         launch = Option("LaunchSpeed", 26f, 10f, 65f, "Base speed. Overkill doubles base plus sprint up to 75 m/s. Above 29.5 base, sprinting can reduce the multiplier.");
         freeze = Option("HitStop", .078f, 0f, .22f, "Base seconds of near-freeze on contact. Zero disables it.");
         motion = Option("CameraMotion", 1f, 0f, 2f, "Scales the camera lean, shake and FOV pulse. Zero disables all three.");
-        bonus = Option("KillBonus", 1f, 0f, 5f, "Seconds added to the level timer for a direct dropkick kill, in steps of 0.1. In horde mode each second is 100 points. Zero keeps the game's normal kill reward of 0.3.");
-        bowling = Config.Bind("Dropkick", "Bowling", true, "Allow a flying guard to hit others. Overkill launches them too.");
+        bonus = Option("KillBonus", .8f, 0f, 5f, "Seconds added to the level timer for a direct dropkick kill, in steps of 0.1. In horde mode each second is 100 points. Zero keeps the game's normal kill reward of 0.3.");
+        bowlingBonus = Option("BowlingBonus", 1f, 0f, 5f, "Seconds added for each guard killed by a flying guard, in steps of 0.1. Zero keeps the game's normal kill reward of 0.3.");
+        // 1.2 wrote its default of 1.0 to every settings file. Move that to the
+        // new default once, and leave any other value alone.
+        var version = Config.Bind("Internal", "SettingsVersion", 1, "Used once to update old defaults. Leave this alone.");
+        if (version.Value < 2)
+        {
+            if (bonus.Value == 1f) bonus.Value = .8f;
+            version.Value = 2;
+        }
+        steer = Config.Bind("Dropkick", "AimHelp", true, "Turn a dive up to 8 degrees toward the guard in your reticle.");
+        bowling = Config.Bind("Dropkick", "Bowling", true, "Allow a flying guard to hit others. Overkill launches them too. Flying guards also set off barrels.");
         hooks = new Harmony(Id);
         try
         {
@@ -107,10 +117,22 @@ public sealed class Dropkick : BaseUnityPlugin
             entity.GetComponent<PlacedEquipment>() && !entity.GetComponentInParent<TossedEquipment>() ||
             entity.GetComponent<Snowman>());
 
+    static EnemyHuman AimedGuard(GameManager g, PlayerMovement m)
+    {
+        var highlighted = g.player.GetAimManager().GetHighlightedTarget();
+        var guard = highlighted ? highlighted.GetEnemy() as EnemyHuman : null;
+        return guard && !guard.dead && guard.GetAimTarget() &&
+            Vector3.Distance(m.transform.position, guard.GetAimTarget().GetCenter()) <= DiveRange ? guard : null;
+    }
+
     // Let KickCheck create its original collider for interactables in reach.
     // That keeps level scripts and equipment rules in charge of the response.
-    static bool NativeTarget(GameManager g, PlayerMovement m)
+    // It aims at any highlighted target in reach, though. When that is a
+    // barrel and something useful is beside it, redirect holds the kick point.
+    static bool NativeTarget(GameManager g, PlayerMovement m, out Vector3? redirect)
     {
+        redirect = null;
+        bool distracted = false;
         var highlighted = g.player.GetAimManager().GetHighlightedTarget();
         var target = highlighted ? highlighted.GetEnemy() : null;
         if (target && target.GetAimTarget())
@@ -118,11 +140,22 @@ public sealed class Dropkick : BaseUnityPlugin
             float range = Vector3.Distance(m.transform.position, target.GetAimTarget().GetCenter());
             // A guard under the reticle within dive range always wins.
             if (target is EnemyHuman && !target.dead && range <= DiveRange) return false;
-            if (range <= m.GetKickDistance()) return Kickable(target);
+            if (range <= m.GetKickDistance())
+            {
+                if (Kickable(target)) return true;
+                distracted = true;
+            }
         }
 
         var aim = (g.player.GetLookScript().transform.forward * 2f + m.transform.forward).normalized;
         var point = m.transform.position + Vector3.up + aim * 2f;
+        if (!Reachable(point)) return false;
+        if (distracted && Vector3.Distance(m.transform.position, point) <= m.GetKickDistance()) redirect = point;
+        return true;
+    }
+
+    static bool Reachable(Vector3 point)
+    {
         foreach (var col in Physics.OverlapSphere(point, .75f, Physics.AllLayers, QueryTriggerInteraction.Collide))
         {
             var receiver = col.GetComponent<DamageReceiver>();
@@ -156,19 +189,28 @@ public sealed class Dropkick : BaseUnityPlugin
         if (!Driving(m) && (pressed || spent == m) && Supported(g, m, ___vMomentum, ___coyoteTimer, ___coyoteTimeDuration))
         {
             spent = null;
+            ready = 0f;
             if (pressed) Finish();
             if (flight == null) return true;
         }
+        // A hop straight after landing cuts the old recovery short.
+        if (pressed && flight != null && !flight.Striking && spent != m) Finish();
         if (flight == null)
         {
-            if (!pressed || !m.CanKick() || NativeTarget(g, m)) return true;
+            if (!pressed || !m.CanKick()) return true;
+            if (NativeTarget(g, m, out var redirect))
+            {
+                if (redirect == null) return true;
+                m.TryKick(redirect.Value);
+                return false;
+            }
             if (spent == m || Time.time < ready) return false;
             if (!m.TryStand()) return true;
             try
             {
                 var profile = new KickProfile(mod.overkill.Value, mod.bowling.Value,
-                    mod.speed.Value, mod.launch.Value, mod.freeze.Value, mod.motion.Value, mod.bonus.Value, m);
-                flight = new Flight(g, m, ___kickPrefab, profile);
+                    mod.speed.Value, mod.launch.Value, mod.freeze.Value, mod.motion.Value, mod.bonus.Value, mod.bowlingBonus.Value, m);
+                flight = new Flight(g, m, ___kickPrefab, profile, AimedGuard(g, m), mod.steer.Value);
                 flight.Whoosh();
                 ___coyoteTimer = 0f;
                 g.player.CreatePlayerVocal(___SFXKick);
@@ -194,6 +236,8 @@ public sealed class Dropkick : BaseUnityPlugin
 
     static bool Driving(PlayerMovement m) => flight != null && flight.Owner == m && flight.Striking;
 
+    static bool Committed(PlayerMovement m) => Driving(m) && flight.Committed(AimedGuard(GameManager.instance, m));
+
     // The game lerps toward this goal immediately after KickCheck. Returning
     // the driven vector keeps that lerp neutral at every frame rate.
     [HarmonyPatch(typeof(PlayerMovement), "CalculateUprightMovementGoal"), HarmonyPrefix]
@@ -205,13 +249,13 @@ public sealed class Dropkick : BaseUnityPlugin
     }
 
     [HarmonyPatch(typeof(PlayerMovement), "UpdatePerchCheck"), HarmonyPrefix]
-    static bool Perch(PlayerMovement __instance) => !Driving(__instance);
+    static bool Perch(PlayerMovement __instance) => !Committed(__instance);
 
     [HarmonyPatch(typeof(PlayerMovement), "StartClimb"), HarmonyPrefix]
-    static bool Climb(PlayerMovement __instance) => !Driving(__instance);
+    static bool Climb(PlayerMovement __instance) => !Committed(__instance);
 
     [HarmonyPatch(typeof(PlayerMovement), "StartPerching"), HarmonyPrefix]
-    static bool Branch(PlayerMovement __instance) => !Driving(__instance);
+    static bool Branch(PlayerMovement __instance) => !Committed(__instance);
 
     [HarmonyPatch(typeof(PlayerMovement), "Update"), HarmonyPostfix]
     static void AfterMove(PlayerMovement __instance, ref float ___vMomentum, ref Vector3 ___uprightMovementVector)
@@ -268,7 +312,8 @@ public sealed class Dropkick : BaseUnityPlugin
     {
         var g = GameManager.instance;
         if (flight != null && !Active(g, flight.Owner)) Finish();
-        if (g && g.timeManager == __instance && mod.toggle.Value && Keyboard.current?.f8Key.wasPressedThisFrame == true)
+        if (g && g.timeManager == __instance && mod.toggle.Value && g.levelController &&
+            g.levelController.GetLevelState() == LevelController.LevelState.Active && !g.levelController.IsLevelPaused() && Keyboard.current?.f8Key.wasPressedThisFrame == true)
             ToggleMode();
     }
 }
